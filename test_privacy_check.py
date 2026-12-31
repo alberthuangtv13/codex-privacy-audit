@@ -51,6 +51,64 @@ class TestLocal(unittest.TestCase):
             self.assertNotIn("Traceback", run.stderr)
             self.assertFalse(run.stdout)
 
+    def test_mcp_inventory(self):
+        servers = {"a": {"command": "demo"}, "b": {"enabled": False, "url": "broken"},
+                   "c": {"url": "http://[::1]:8000"}, "d": {"url": "https://localhost.invalid"},
+                   "e": {"url": "http://127.0.0.1"}, "f": {"url": "https://localhost"}}
+        self.assertEqual(check.mcp_inventory(servers),
+                         dict(stdio=1, disabled=1, loopback_http=3, other_http=1, unknown=0))
+
+    def test_mcp_unknown(self):
+        items = [{"url": "http://[localhost]"}, {"url": "https://[::1"}, {"url": "https://example.invalid:bad"},
+                 {"url": "https://user:pass@localhost"}, {"url": "http://${HOST}"},
+                 {"url": "file:///local"}, {"url": "http://localhost", "command": "demo"},
+                 None, {"enabled": 0}, {"command": " "}]
+        self.assertEqual(check.mcp_inventory(dict(enumerate(items)))["unknown"], len(items))
+
+    def run_mcp(self, *args):
+        return subprocess.run([sys.executable, "-IB", str(script), *args], capture_output=True)
+
+    def test_mcp_private(self):
+        a = self.root / "CANARY.toml"
+        a.write_text('[mcp_servers.CANARY]\nurl="https://example.invalid/path?token=CANARY"\n')
+        b = self.root / "CANARY.json"
+        b.write_text(json.dumps({"mcpServers": {"CANARY": {"command": "CANARY",
+                                                            "env": {"KEY": "CANARY"}}}}))
+        run = self.run_mcp("--mcp-config", a, "--mcp-config", b)
+        self.assertEqual(run.returncode, 0)
+        for value in (b"CANARY", b"example.invalid", os.fsencode(self.root)):
+            self.assertNotIn(value, run.stdout + run.stderr)
+        result = json.loads(run.stdout)
+        self.assertNotIn("system", result)
+        self.assertEqual(result["configs"]["C001"]["other_http"], 1)
+        self.assertEqual(result["configs"]["C002"]["stdio"], 1)
+
+    def test_mcp_incomplete(self):
+        f = self.root / "CANARY.json"
+        alias = self.root / "alias.json"
+        alias.symlink_to(f)
+        for raw in ('{}', '{"mcpServers":null}', '{"mcpServers":{}, "mcpServers":{}}',
+                    '{"mcpServers":{"CANARY":{}}}', 'CANARY'):
+            f.write_text(raw)
+            run = self.run_mcp("--mcp-config", f)
+            self.assertEqual(run.returncode, 2)
+            self.assertTrue(json.loads(run.stdout)["incomplete"])
+            self.assertNotIn(b"CANARY", run.stdout + run.stderr)
+        f.write_text('{"mcpServers":{}}')
+        self.assertEqual(self.run_mcp("--mcp-config", alias).returncode, 2)
+        self.assertEqual(self.run_mcp("--mcp-config", f).returncode, 0)
+
+    def test_mcp_self_test(self):
+        run = self.run_mcp("--self-test")
+        self.assertEqual(run.returncode, 0)
+        result = json.loads(run.stdout)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["before"]["remote_fields"], 1)
+        self.assertEqual(result["after"]["workspace_keys"], 0)
+        self.assertNotIn(b"example.invalid", run.stdout)
+        self.assertEqual(self.run_mcp("--self-test", "--system").returncode, 2)
+        self.assertEqual(self.run_mcp("--self-test", "--repo", ".").returncode, 2)
+
     def test_git_state_unborn(self):
         self.assertEqual(check.git_state(self.root), {
             "symbolic_head": True, "resolvable_head_commit": False,

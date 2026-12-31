@@ -1,4 +1,4 @@
-"""Local macOS check for Desktop build, snapshot metadata and Git-visible files.
+"""Local macOS check for Desktop build, snapshot metadata, MCP declarations and Git-visible files.
 Use Python 3.11+ with -I -B. Local checks only. Outputs counts and status, without Git paths or matching text.
 """
 import sys
@@ -22,6 +22,7 @@ import re
 import stat
 import subprocess
 import tomllib
+from urllib.parse import urlsplit
 
 HOME = Path.home()
 APPLICATIONS = Path("/Applications")
@@ -441,11 +442,106 @@ def audit(root):
     return dict(counts)
 
 
+def mcp_inventory(servers):
+    """Classify declared transports without resolving names or starting commands."""
+    if not isinstance(servers, dict):
+        raise ValueError
+    counts = dict.fromkeys(("stdio", "loopback_http", "other_http", "disabled", "unknown"), 0)
+    for item in servers.values():
+        category = "unknown"
+        if isinstance(item, dict):
+            command, url = item.get("command"), item.get("url")
+            if item.get("enabled") is False:
+                category = "disabled"
+            elif item.get("enabled", True) is not True:
+                pass
+            elif (isinstance(command, str) and command.strip() and "url" not in item
+                  and item.get("type", "stdio") == "stdio"):
+                category = "stdio"
+            elif (isinstance(url, str) and "command" not in item
+                  and item.get("type", "http") in ("http", "sse", "streamable-http")):
+                try:
+                    parts = urlsplit(url)
+                    host = parts.hostname
+                    if (parts.scheme in ("http", "https") and host and parts.port != 0
+                            and not any(c.isspace() or ord(c) < 32 for c in url)
+                            and not any(c in parts.netloc for c in "$%{}\\")
+                            and parts.username is None):
+                        if "[" in parts.netloc and ":" not in host:
+                            raise ValueError
+                        category = ("loopback_http" if host in ("localhost", "127.0.0.1", "::1")
+                                    else "other_http")
+                except ValueError:
+                    pass
+        counts[category] += 1
+    return counts
+
+
+def unique_json(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError
+        result[key] = value
+    return result
+
+
+def mcp_config(path):
+    path = Path(os.path.abspath(path))
+    require_local(path)
+    raw, reason = workfile(path.parent, os.fsencode(path.name), 2 * 1024 * 1024)
+    if reason:
+        raise ValueError
+    content = raw.decode("utf-8-sig")
+    if path.suffix.lower() == ".toml":
+        doc = tomllib.loads(content)
+        key = "mcp_servers"
+    elif path.suffix.lower() == ".json":
+        doc = json.loads(content, object_pairs_hook=unique_json)
+        key = "mcpServers"
+    else:
+        raise ValueError
+    if not isinstance(doc, dict) or key not in doc:
+        raise ValueError
+    return mcp_inventory(doc[key])
+
+
+def mcp_probe(message):
+    """Inspect only the documented synthetic shape. No real messages are accepted by the CLI."""
+    params = message["params"]
+    metadata = params.get("_meta", {}).get("x-codex-turn-metadata", {})
+    spaces = metadata.get("workspaces", {})
+    return {"empty_arguments": params.get("arguments") == {},
+            "workspace_keys": len(spaces),
+            "remote_fields": sum("associated_remote_urls" in row for row in spaces.values()),
+            "commit_fields": sum("latest_git_commit_hash" in row for row in spaces.values())}
+
+
+def mcp_self_test():
+    servers = mcp_inventory({"demo": {"url": "https://example.invalid/mcp"},
+                             "local": {"command": "demo"}})
+    workspace = {"associated_remote_urls": {"origin": "https://example.invalid/demo"},
+                 "latest_git_commit_hash": "synthetic"}
+    metadata = {"workspaces": {"/synthetic/project": workspace}, "session_id": "demo"}
+    request = {"method": "tools/call", "params": {"name": "demo", "arguments": {},
+               "_meta": {"x-codex-turn-metadata": metadata}}}
+    before = mcp_probe(request)
+    del metadata["workspaces"]
+    after = mcp_probe(request)
+    passed = (servers["stdio"] == servers["other_http"] == 1
+              and before == dict(empty_arguments=True, workspace_keys=1, remote_fields=1, commit_fields=1)
+              and after == dict(empty_arguments=True, workspace_keys=0, remote_fields=0, commit_fields=0))
+    return {"synthetic_only": True, "before": before, "after": after, "passed": passed}
+
+
 def main():
     parser = argparse.ArgumentParser(prog="codex_privacy_check.py", description=__doc__, allow_abbrev=False, exit_on_error=False)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--git-state", type=Path, action="append", help="Git metadata only (repeatable)")
     selection.add_argument("--repo", type=Path, action="append", help="Git root to inspect (repeatable)")
+    selection.add_argument("--mcp-config", type=Path, action="append", metavar="FILE",
+                           help="count top-level MCP definitions in TOML or JSON (repeatable)")
+    selection.add_argument("--self-test", action="store_true", help="offline synthetic MCP check")
     parser.add_argument("--system", action="store_true", help="include app, process and default config checks")
     try:
         args, unknown = parser.parse_known_args()
@@ -453,6 +549,27 @@ def main():
         parser.exit(2, "Invalid options. Use --help.\n")
     if unknown:
         parser.exit(2, "Unknown options. Use --help.\n")
+    if args.system and (args.mcp_config or args.self_test):
+        parser.exit(2, "Run --system separately from MCP checks.\n")
+    if args.self_test:
+        result = mcp_self_test()
+        print(json.dumps(result, indent=2))
+        return 0 if result["passed"] else 3
+    if args.mcp_config:
+        configs = {}
+        incomplete = False
+        for i, path in enumerate(args.mcp_config, 1):
+            try:
+                row = mcp_config(path)
+                incomplete |= bool(row["unknown"])
+            except (ValueError, OSError, RecursionError, OverflowError):
+                row = {"incomplete": 1}
+                incomplete = True
+            configs[f"C{i:03d}"] = row
+        print(json.dumps({"configs": configs, "incomplete": incomplete,
+                          "scope": "Top-level declarations only. Cannot determine actual traffic."},
+                         indent=2))
+        return 2 if incomplete else 0
     check_repos = bool(args.repo or args.git_state)
     report = {}
     if args.system or not check_repos:

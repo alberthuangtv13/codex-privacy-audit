@@ -8,7 +8,7 @@ Check your Mac for a reported ChatGPT Desktop build and see what sensitive text 
 
 **What OpenAI reported.** In a [post on his own X account](https://x.com/thsottiaux/status/2138705110570336332), OpenAI’s Thibault Sottiaux said a June bug caused the Codex app to send local Git changes after a turn even with analytics off. He said the received data went unused, training opt-outs were enforced on the server, and OpenAI disabled the feature and deployed a server-side discard. He described ongoing changes to settings enforcement and plans for a wider audit and a public analytics inventory.
 
-**What remains open.** We have not independently retested the mitigation. Discarding an event on the server can still involve receiving it. The post did not identify a fixed client build or say whether earlier uploads were retained or deleted. At our December 31 check, [issue #71902](https://github.com/openai/codex/issues/71902) was open and the [macOS update feed](https://persistent.oaistatic.com/codex-app-prod/appcast.xml) still listed 26.1218.102019 as the newest build. Neither fact tells us whether the remote change took effect.
+**Correction about storage.** In a [December 31 follow-up](https://x.com/thsottiaux/status/2138708920264990785), Sottiaux said the unintended uploads had been stored without processing. He said deletion was underway and expected to finish that day, and that OpenAI would then be unable to tell individuals which data it received. Our earlier wording missed that follow-up. We have not independently verified deletion or the effect of the mitigation on outgoing requests. A server can receive an event before discarding it. The statement concerns the [Desktop Git diff report](https://github.com/openai/codex/issues/71902). It does not resolve the [separate CLI and MCP finding](#check-mcp-exposure).
 
 If a real credential appeared in a tracked change or untracked file during a potentially affected Desktop session, review its usage and consider rotating it through the issuer. Keep secrets and logs private. A build match alone does not establish exposure.
 
@@ -43,6 +43,40 @@ This checks standard app locations, process names and parent process IDs, the an
 - **codex_processes_parented_by_t3** counts direct children matching a process-name heuristic. A wrapper or intermediate process can produce a count of zero even during a session. This cannot verify your login, the effective configuration or network behavior.
 - **user_analytics** reports the stored boolean. Unset means the client default applies. Overrides, managed settings and alternate homes can differ. If alternate_home_in_shell is true, the report still describes the default home.
 - **checkpoint_directory** describes local state only. An absent directory cannot rule out older activity.
+
+## Check MCP exposure
+
+MCP lets an assistant call tools. A tool can receive information outside its arguments. Even when a tool takes no inputs, Git metadata may identify your employer, client or private project.
+
+**What we reproduced.** We tested Codex 0.180.0 on macOS with analytics disabled, a fictional Git remote, disposable settings and local mock endpoints. In four CLI runs inside Git, the tool received the absolute repository path, remote URL and HEAD commit hash in `_meta` with empty arguments. A run outside Git lacked these fields. A separate isolated Codex app-server run also included them. The mock model provider received three copies of the installation ID in one request, two in the body and one in a header. We found no installation ID in the tested MCP request bodies. These checks did not capture a live T3 session or traffic to a real provider.
+
+Timing matters. Both immediate and delayed Git calls included metadata here. [Other tests](https://github.com/openai/codex/issues/64587#issuecomment-8186335996) saw it only after a delay. See the [issue](https://github.com/openai/codex/issues/64587) and [versioned tool-call implementation](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/mcp_tool_call.rs#L1570-L1606). This evidence does not establish the same behavior in Claude.
+
+### Inventory without starting a server
+
+Run from this folder on a Mac. Supply only trusted, local configuration files. The checker reads each selected file into memory, including any stored secrets. It prints counts only. Keep configs and reports private.
+
+```sh
+python3 -I -B codex_privacy_check.py --mcp-config "$HOME/.codex/config.toml"
+```
+
+Repeat `--mcp-config FILE` for additional files. TOML must have a top-level `mcp_servers` table. JSON must have a top-level `mcpServers` object, such as a project's `.mcp.json`. Each file gets a numbered result in input order. No directory discovery, includes, nested project settings, plugin activation, T3 settings or account-managed connectors are inferred. Review those separately. This mode does not resolve domains, start commands, inspect traffic or change settings.
+
+- `stdio` counts local command declarations. Local programs can forward data.
+- `loopback_http` counts literal localhost, 127.0.0.1 and ::1 hosts. A local endpoint may proxy remote requests.
+- `other_http` includes LAN and internet destinations. Review who operates them before use.
+- `disabled` requires an explicit false enabled flag. The counts describe declarations, not effective runtime state.
+- `unknown` means the transport could not be classified. Exit 2 flags unknown entries or incomplete reads, including missing tables, links, invalid files and files larger than 2 MiB. Exit 0 means classification finished. It does not certify safety.
+
+### Offline self-test
+
+```sh
+python3 -I -B codex_privacy_check.py --self-test
+```
+
+This built-in example checks the classifier and shows how removing only `workspaces` changes a synthetic empty-argument call. Exit 0 means the example passed. It opens no socket, reads no user configuration and does not run Codex. It cannot verify your client or protect live traffic.
+
+**Practical precautions.** Use only trusted servers in confidential projects. For an unrelated task, start a fresh session outside any Git tree, including parent repositories. A Git worktree or clean checkout still identifies a project. Avoid identifying folder names and sharing private paths in tool arguments. In an isolated app-server experiment, dropping `workspaces` preserved the mock tool call and removed those fields at the tool endpoint. The model endpoint still received Git information. We have not validated this approach for production authentication or streaming. No filter is installed by this checker.
 
 ## Check Git metadata without scanning project files
 
@@ -114,4 +148,4 @@ Keep Vite development servers on loopback and patch them even when they only lis
 
 ## Tests and related work
 
-Run `python3 -I -B test_privacy_check.py` for synthetic Git tests. For Claude Desktop and browser cache checks, see [Claude Cache Audit](https://github.com/alberthuangtv13/claude-cache-audit).
+Run `python3 -I -B test_privacy_check.py` for synthetic Git and MCP tests. For Claude Desktop and browser cache checks, see [Claude Cache Audit](https://github.com/alberthuangtv13/claude-cache-audit).
