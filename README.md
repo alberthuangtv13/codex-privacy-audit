@@ -4,6 +4,14 @@ Check your Mac for a reported ChatGPT Desktop build and see what sensitive text 
 
 **A match cannot show that a file was uploaded.** An empty result cannot rule out past collection. Ignore unsolicited commands or downloads in issue replies. Do not post your raw report, configuration, logs, diffs or checkpoints in an issue.
 
+## Before installing ChatGPT
+
+1. Start with [OpenAI's official download page](https://chatgpt.com/download/). You do not need a third-party installer, security skill or browser extension. If you only want to chat, you can use [ChatGPT on the web](https://chatgpt.com/) without giving a desktop coding agent a project folder.
+2. Keep sensitive projects out of Desktop while the [reported Git diff issue](https://github.com/openai/codex/issues/71902) is unresolved for your version. The report concerns Desktop coding sessions with a Git workspace. It does not show that merely installing ChatGPT sends all files on a device.
+3. For a first coding test, use a new folder containing only sample files. Check older projects for uncommitted and untracked material before opening them. Turning off analytics alone may not prevent the reported behavior.
+
+The default check below works on macOS even before installation. An absent app cannot tell you whether a future download contains a fix. This tool does not inspect Windows or phone installations.
+
 ## Check your Mac
 
 Use Python 3.11 or newer on macOS. Review [the script](codex_privacy_check.py) first. Run these commands from the downloaded folder. No administrator access or Python packages are needed.
@@ -65,6 +73,16 @@ Start a fresh client after saving work. Rerun the Mac check to confirm the defau
 ## T3 Code
 
 [T3 Code v0.1.18](https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/server/src/provider/codexLaunchArgs.ts) launches a separate Codex app-server. In a macOS check with Codex 0.180.0, a live T3 session continued to run tools, and a fresh standalone app-server authenticated and answered two test turns with analytics disabled. This checks functionality only. Neither this scanner nor that test captured T3 traffic. Avoid blocking shared ChatGPT hosts if you depend on sign-in and model access.
+
+### T3 usage reporting is a separate setting
+
+In [T3 Code 0.1.18](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/telemetry.md), open Settings → General → Privacy & telemetry. Minimal is the default. It includes model and tool names, timing, token counts and hashed identifiers. Off stops usage reporting, automatic error reports, connection diagnostics and agent feedback delivery. It discards queued events and can sync to connected hosts. Provider requests, updates and local logs continue. This script does not change T3.
+
+## Before running an unfamiliar project
+
+Read agent instructions, hooks and automation settings before trusting a repository. Check the actual publisher and pinned source of any skill. [JFrog documented lookalike skills](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) and [AIR documented malicious project settings](https://www.air.security/blog-posts/ai-hulud). Never paste a purported fix from an issue reply into a terminal or agent.
+
+If you run a Vite development server, keep it on loopback and check its installed version against the [Vite advisory](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7) before allowing network access. These supply-chain and server checks are separate from the Git text scan.
 
 ## Tests and related work
 
