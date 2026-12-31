@@ -120,7 +120,7 @@ def git(root, *args):
                           stderr=subprocess.DEVNULL, check=True, timeout=35).stdout
 
 
-def inventory(root, conflicts=None):
+def validate_root(root):
     try:
         require_local(root / ".git")
     except FileNotFoundError:
@@ -129,6 +129,33 @@ def inventory(root, conflicts=None):
         raise ValueError("Expected a working tree root")
     if git(root, "rev-parse", "--show-toplevel").rstrip(b"\n") != os.fsencode(root.resolve()):
         raise ValueError("Unexpected worktree")
+
+
+def git_state(root):
+    """Query presence only. Never ask Git for URL values or send requests to remotes."""
+    root = Path(os.path.abspath(root))
+    validate_root(root)
+
+    def optional(*args):
+        try:
+            return git(root, *args)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:
+                raise
+            return b""
+
+    names = optional("config", "--local", "--no-includes", "--name-only", "--null",
+                     "--get-regexp", "^remote[.].+[.]url$")
+    refs = {n for n in names.split(b"\0") if n}
+    return {
+        "symbolic_head": bool(optional("symbolic-ref", "--quiet", "HEAD")),
+        "resolvable_head_commit": bool(optional("rev-parse", "--verify", "--quiet", "HEAD^{commit}")),
+        "local_remotes_with_url_key": len(refs),
+    }
+
+
+def inventory(root, conflicts=None):
+    validate_root(root)
     tracked = {}
     for entry in git(root, "ls-files", "--stage", "-z").split(b"\0"):
         if not entry:
@@ -411,25 +438,27 @@ def audit(root):
 
 def main():
     parser = argparse.ArgumentParser(prog="codex_privacy_check.py", description=__doc__, allow_abbrev=False, exit_on_error=False)
-    parser.add_argument("--repo", type=Path, action="append", help="Git root to inspect (repeatable)")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--git-state", type=Path, action="append", help="Git metadata only (repeatable)")
+    selection.add_argument("--repo", type=Path, action="append", help="Git root to inspect (repeatable)")
     parser.add_argument("--system", action="store_true", help="include app, process and default config checks")
     try:
         args, unknown = parser.parse_known_args()
     except argparse.ArgumentError:
-        sys.exit("Invalid options. Use --help.")
+        parser.exit(2, "Invalid options. Use --help.\n")
     if unknown:
-        sys.exit("Unknown options. Use --help.")
-    check_repos = bool(args.repo)
+        parser.exit(2, "Unknown options. Use --help.\n")
+    check_repos = bool(args.repo or args.git_state)
     report = {}
     if args.system or not check_repos:
         report["system"] = system_report()
-    roots = args.repo or []
+    roots = args.repo or args.git_state or []
     skipped = bool(check_repos and not roots)
     findings = False
     results = {}
     for i, root in enumerate(roots, 1):
         try:
-            row = audit(root)
+            row = git_state(root) if args.git_state else audit(root)
         except (ValueError, OSError, subprocess.SubprocessError):
             row = {"incomplete": 1}
         if any(row.get(k) for k in ("incomplete", "file_error", "size_limit", "nonregular_or_link",
@@ -440,7 +469,11 @@ def main():
             skipped = True
         findings |= any(k.endswith("_review_paths") for k in row)
         results[f"R{i:03d}"] = row
-    if check_repos:
+    if args.git_state:
+        report["git_state"] = results
+        report["scope"] = "Local metadata only. No working files scanned. Cannot determine transmission."
+        report["metadata_queries_completed"] = not skipped
+    elif check_repos:
         report["repositories"] = results
         report["scope"] = "Selected local Git worktrees only. No stashes, full history or ignored untracked files."
         report["repositories_checked"] = sum(1 for row in results.values() if not row.get("incomplete"))

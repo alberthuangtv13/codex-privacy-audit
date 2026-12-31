@@ -41,6 +41,65 @@ class TestLocal(unittest.TestCase):
     def save(self):
         self.git("commit", "-qm", "initial")
 
+    def test_git_state_unborn(self):
+        self.assertEqual(check.git_state(self.root), {
+            "symbolic_head": True, "resolvable_head_commit": False,
+            "local_remotes_with_url_key": 0})
+
+    def test_git_state_anonymous(self):
+        self.add("hidden", fake)
+        self.save()
+        self.git("checkout", "-q", "--detach")
+        self.git("config", "remote.CANARY.url", "https://example.invalid/SECRETREPO")
+        self.git("config", "--add", "remote.CANARY.url", "ssh://example.invalid/SECOND")
+        self.git("config", "remote.other.url", "file:///EXAMPLE")
+        run = subprocess.run([sys.executable, "-I", "-B", str(script), "--git-state", str(self.root)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual(json.loads(run.stdout)["git_state"]["R001"], {
+            "symbolic_head": False, "resolvable_head_commit": True,
+            "local_remotes_with_url_key": 2})
+        for value in (fake, b"CANARY", b"SECRETREPO", b"example.invalid", os.fsencode(self.root)):
+            self.assertNotIn(value, run.stdout + run.stderr)
+
+    def test_git_state_no_workfile_reads_or_includes(self):
+        extra = self.root.parent / "extra"
+        extra.write_text('[remote "included"]\nurl = https://example.invalid/repo\n')
+        self.git("config", "include.path", str(extra))
+        with patch.object(check, "workfile", side_effect=AssertionError):
+            self.assertEqual(check.git_state(self.root)["local_remotes_with_url_key"], 0)
+
+    def test_git_state_exclusive(self):
+        for flags in (["--git-state", "CANARY", "--repo", "."], ["--typo", "CANARY"]):
+            run = subprocess.run([sys.executable, "-I", "-B", str(script), *flags],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(run.returncode, 2)
+            self.assertNotIn(b"CANARY", run.stdout + run.stderr)
+
+    def test_git_state_partial_redaction(self):
+        self.add("sample", fake)
+        self.save()
+        self.git("branch", "-m", "CANARY")
+        commit = self.git("rev-parse", "HEAD").strip()
+        run = subprocess.run([sys.executable, "-I", "-B", str(script), "--git-state", str(self.root),
+                              "--git-state", str(self.root / "CANARY")],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(run.returncode, 2)
+        report = json.loads(run.stdout)
+        self.assertNotIn("system", report)
+        self.assertFalse(report["metadata_queries_completed"])
+        self.assertTrue(report["git_state"]["R001"]["symbolic_head"])
+        self.assertEqual(report["git_state"]["R002"], {"incomplete": 1})
+        for value in (commit, b"CANARY", os.fsencode(self.root)):
+            self.assertNotIn(value, run.stdout + run.stderr)
+
+    def test_git_state_missing_root(self):
+        run = subprocess.run([sys.executable, "-I", "-B", str(script), "--git-state",
+                              str(self.root / "CANARY")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(run.returncode, 2)
+        self.assertFalse(json.loads(run.stdout)["metadata_queries_completed"])
+        self.assertNotIn(b"CANARY", run.stdout + run.stderr)
+
     def test_ignored_vs_tracked(self):
         p = self.add(".env", fake)
         self.save()

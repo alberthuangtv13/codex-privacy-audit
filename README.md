@@ -12,6 +12,10 @@ Check your Mac for a reported ChatGPT Desktop build and see what sensitive text 
 
 The default check below works on macOS even before installation. An absent app cannot tell you whether a future download contains a fix. This tool does not inspect Windows or phone installations.
 
+**What the evidence shows.** A [Linux Desktop test on 26.1218.102019](https://github.com/openai/codex/issues/71902) found synthetic credentials from tracked and untracked files in outgoing analytics requests with training and analytics off. This is evidence of a disclosure risk in that test. It does not establish that your credentials were sent. [OpenAI says Lockdown Mode](https://help.openai.com/en/articles/20001061-lockdown-mode) leaves Codex network access unchanged.
+
+[Other claims](https://x.com/ns123abc/status/2138694575711527142) draw on a [separate local audit](https://nehumorist.github.io/codex-local-audit/). Its serial-number check was inactive on the test machine. Local snapshots and app history alone cannot establish an upload. Avoid third-party “verify your machine” downloads.
+
 ## Check your Mac
 
 Use Python 3.11 or newer on macOS. Review [the script](codex_privacy_check.py) first. Run these commands from the downloaded folder. No administrator access or Python packages are needed.
@@ -27,6 +31,18 @@ This checks standard app locations, process names and parent process IDs, the an
 - **codex_processes_parented_by_t3** counts direct children matching a process-name heuristic. It cannot verify your login, the effective configuration or network behavior.
 - **user_analytics** reports the stored boolean. Unset means the client default applies. Overrides, managed settings and alternate homes can differ. If alternate_home_in_shell is true, the report still describes the default home.
 - **checkpoint_directory** describes local state only. An absent directory cannot rule out older activity.
+
+## Check Git metadata without scanning project files
+
+Even a clean checkout can reveal a project name through a remote URL or branch. From this folder, replace the dot with a trusted local worktree root. The same Git requirements and trust limits as the content scan below apply.
+
+```sh
+python3 -I -B codex_privacy_check.py --git-state .
+```
+
+This separate mode reports whether HEAD is symbolic (usually a branch), whether it resolves to a commit, and the number of distinct remote names with a URL key in the local repository config. For remotes, it asks Git for key names only. It prints no names, URLs or commit hashes. Inherited settings, worktree-specific config, includes and URL rewrites are outside this count. A remote can have multiple URLs. A new repository can have a branch name before its first commit. Repeat `--git-state` for more roots. Use `--repo` separately for files. Exit 0 means the metadata queries completed, even if remotes exist. Exit 2 means at least one root could not be checked.
+
+**Why this matters.** A [public report](https://x.com/HarshithLucky3/status/2138670544530845943) described a second event. In a static check of the macOS 26.1218.102019 app, we found `codex_turn_git_state_event` and fields for the branch, HEAD commit ID and remote fetch URLs. The code inspected selects up to 32 remote names and removes URL usernames, passwords, query strings and fragments. Hostnames and paths can still identify an organization or project. A commit ID is different from the contents of a commit. Neither this code inspection nor local checkpoints establish that a given account transmitted the event.
 
 ## Check a specific Git project
 
