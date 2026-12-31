@@ -76,7 +76,26 @@ python3 -I -B codex_privacy_check.py --self-test
 
 This built-in example checks the classifier and shows how removing only `workspaces` changes a synthetic empty-argument call. Exit 0 means the example passed. It opens no socket, reads no user configuration and does not run Codex. It cannot verify your client or protect live traffic.
 
-**Practical precautions.** Use only trusted servers in confidential projects. For an unrelated task, start a fresh session outside any Git tree, including parent repositories. A Git worktree or clean checkout still identifies a project. Avoid identifying folder names and sharing private paths in tool arguments. In an isolated app-server experiment, dropping `workspaces` preserved the mock tool call and removed those fields at the tool endpoint. The model endpoint still received Git information. We have not validated this approach for production authentication or streaming. No filter is installed by this checker.
+### Authenticated streaming experiment
+
+**The filter protected one destination.** In a local test, removing only `params._meta["x-codex-turn-metadata"].workspaces` kept the repository path, remote URL and HEAD commit hash out of the mock MCP tool request. The next request to the mock model provider still contained all three. **This checker does not install a filter.**
+
+We ran seven isolated Codex 0.180.0 app-server turns on macOS with disposable settings and local mock endpoints. Each leg used a different temporary bearer token. The relay validated the client token and used its own token for the tool server. The fixture negotiated [MCP Streamable HTTP 2025-06-18](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) and checked the session ID. We matched the returned tool result to a unique value generated for each run.
+
+| Case | Observed result |
+|---|---|
+| Unfiltered Git control | All three markers reached the tool server. |
+| Filtered streaming, empty and populated arguments | Neither request carried the markers to the tool server. Both results arrived intact, including a UTF-8 character split across writes. |
+| Filtered JSON response | The tool returned the expected result. |
+| Invalid tool-server credential | The server rejected the call. Codex reported an authentication problem. |
+| Stream closed before the final result | Codex reported a transport failure. |
+| Outside Git | All three markers were absent from the tool request and the model request’s Git metadata. The model request body still included the working directory elsewhere. |
+
+A separate test client received the first server-sent event before it allowed the server to send the final event. It also checked rejection of missing and incorrect client tokens, a missing session ID and an untrusted origin. The Codex runs verified final results, not when its UI displays intermediate events. Both failed tool calls still produced completed turns, so check the actual tool result.
+
+These tests cover a local bearer-token fixture. They do not validate [OAuth](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization), token refresh, reconnects, live T3 routing, Claude or any production connector. The offline self-test above does not run this experiment.
+
+**Practical precautions.** Use only trusted servers in confidential projects. For an unrelated task, start a fresh session in a neutrally named folder outside any Git tree, including parent repositories. A Git worktree or clean checkout still identifies a project. Tool arguments and working paths can disclose details independently of Git metadata.
 
 ## Check Git metadata without scanning project files
 
