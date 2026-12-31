@@ -41,6 +41,16 @@ class TestLocal(unittest.TestCase):
     def save(self):
         self.git("commit", "-qm", "initial")
 
+    def test_unsupported_systems(self):
+        for platform in ("linux", "win32"):
+            run = subprocess.run([sys.executable, "-IB", "-c",
+                "import runpy, sys; sys.platform=sys.argv[1]; runpy.run_path(sys.argv[2])",
+                platform, str(script)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("macOS", run.stderr)
+            self.assertNotIn("Traceback", run.stderr)
+            self.assertFalse(run.stdout)
+
     def test_git_state_unborn(self):
         self.assertEqual(check.git_state(self.root), {
             "symbolic_head": True, "resolvable_head_commit": False,

@@ -2,6 +2,11 @@
 Use Python 3.11+ with -I -B. Local checks only. Outputs counts and status, without Git paths or matching text.
 """
 import sys
+
+if sys.platform != "darwin":
+    print("This tool supports macOS only.", file=sys.stderr)
+    sys.exit(2)
+
 if sys.version_info < (3, 11):
     sys.exit("Python 3.11 or newer is required.")
 if not sys.flags.isolated:

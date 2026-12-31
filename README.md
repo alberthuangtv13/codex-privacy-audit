@@ -4,21 +4,33 @@ Check your Mac for a reported ChatGPT Desktop build and see what sensitive text 
 
 **A match cannot show that a file was uploaded.** An empty result cannot rule out past collection. Ignore unsolicited commands or downloads in issue replies. Do not post your raw report, configuration, logs, diffs or checkpoints in an issue.
 
+## December 31, 2026 update
+
+**What OpenAI reported.** In a [post on his own X account](https://x.com/thsottiaux/status/2138705110570336332), OpenAI’s Thibault Sottiaux said a June bug caused the Codex app to send local Git changes after a turn even with analytics off. He said the received data went unused, training opt-outs were enforced on the server, and OpenAI disabled the feature and deployed a server-side discard. He described ongoing changes to settings enforcement and plans for a wider audit and a public analytics inventory.
+
+**What remains open.** We have not independently retested the mitigation. Discarding an event on the server can still involve receiving it. The post did not identify a fixed client build or say whether earlier uploads were retained or deleted. At our December 31 check, [issue #71902](https://github.com/openai/codex/issues/71902) was open and the [macOS update feed](https://persistent.oaistatic.com/codex-app-prod/appcast.xml) still listed 26.1218.102019 as the newest build. Neither fact tells us whether the remote change took effect.
+
+If a real credential appeared in a tracked change or untracked file during a potentially affected Desktop session, review its usage and consider rotating it through the issuer. Keep secrets and logs private. A build match alone does not establish exposure.
+
 ## Before installing ChatGPT
 
 1. Start with [OpenAI's official download page](https://chatgpt.com/download/). You do not need a third-party installer, security skill or browser extension. If you only want to chat, you can use [ChatGPT on the web](https://chatgpt.com/) without giving a desktop coding agent a project folder.
-2. Keep sensitive projects out of Desktop while the [reported Git diff issue](https://github.com/openai/codex/issues/71902) is unresolved for your version. The report concerns Desktop coding sessions with a Git workspace. It does not show that merely installing ChatGPT sends all files on a device.
-3. For a first coding test, use a new folder containing only sample files. Check older projects for uncommitted and untracked material before opening them. Turning off analytics alone may not prevent the reported behavior.
+2. Keep sensitive projects out of Desktop pending an independent retest or verified client fix. The [original report](https://github.com/openai/codex/issues/71902) concerns Desktop coding sessions with a Git workspace. It does not show that merely installing ChatGPT sends all files on a device.
+3. For a first coding test, use a new folder containing only sample files. Check older projects for uncommitted and untracked material before opening them. Keep credentials outside project folders.
 
 The default check below works on macOS even before installation. An absent app cannot tell you whether a future download contains a fix. This tool does not inspect Windows or phone installations.
 
-**What the evidence shows.** A [Linux Desktop test on 26.1218.102019](https://github.com/openai/codex/issues/71902) found synthetic credentials from tracked and untracked files in outgoing analytics requests with training and analytics off. This is evidence of a disclosure risk in that test. It does not establish that your credentials were sent. [OpenAI says Lockdown Mode](https://help.openai.com/en/articles/20001061-lockdown-mode) leaves Codex network access unchanged.
+**Before the announced mitigation.** A [Linux Desktop test on 26.1218.102019](https://github.com/openai/codex/issues/71902) found synthetic credentials from tracked and untracked files in outgoing analytics requests with training and analytics off. This is evidence of a disclosure risk in that test. It does not establish that your credentials were sent. [OpenAI says Lockdown Mode](https://help.openai.com/en/articles/20001061-lockdown-mode) leaves Codex network access unchanged.
 
 [Other claims](https://x.com/ns123abc/status/2138694575711527142) draw on a [separate local audit](https://nehumorist.github.io/codex-local-audit/). Its serial-number check was inactive on the test machine. Local snapshots and app history alone cannot establish an upload. Avoid third-party “verify your machine” downloads.
 
+### Checking an iPhone
+
+Use [Apple’s App Privacy Report](https://support.apple.com/en-us/102188) under Settings → Privacy & Security. Turn it on if needed and allow time for entries to appear. Leave it on to preserve existing history. Note the time, use ChatGPT for a harmless text-only prompt without links, voice or uploads, then inspect ChatGPT under App Network Activity and Data & Sensor Access. Compare with earlier activity. Web content inside apps can contact domains too. The Desktop report does not establish the same behavior on iOS. A domain entry cannot tell you whether a prompt, a Git diff or an identifier was sent. Keep the full report and any exports private. No proxy, VPN profile or root certificate is needed.
+
 ## Check your Mac
 
-Use Python 3.11 or newer on macOS. Review [the script](codex_privacy_check.py) first. Run these commands from the downloaded folder. No administrator access or Python packages are needed.
+Use Python 3.11 or newer on macOS. On other systems the checker exits with status 2 before scanning. Review [the script](codex_privacy_check.py) first. Run these commands from the downloaded folder. No administrator access or Python packages are needed.
 
 ```sh
 python3 -I -B codex_privacy_check.py
@@ -26,9 +38,9 @@ python3 -I -B codex_privacy_check.py
 
 This checks standard app locations, process names and parent process IDs, the analytics preference in the default Codex user config, and the number of entries in the default turn-diff checkpoint directory. It does not open checkpoint contents or scan projects by default.
 
-- **matches_reported_build** compares version 26.1218.102019 and macOS build 49173. A different version is unclassified. Missing app entries mean no matching installation was found in the two standard Applications folders.
+- **matches_reported_build** compares version 26.1218.102019 and macOS build 49173. A match identifies the reported build. It cannot detect server-side changes or ongoing uploads. A different version is unclassified. Missing app entries mean no matching installation was found in the two standard Applications folders.
 - **desktop_main_running** checks for known main executables. Bundled helpers may run separately. Both process fields say unknown if process inspection fails.
-- **codex_processes_parented_by_t3** counts direct children matching a process-name heuristic. It cannot verify your login, the effective configuration or network behavior.
+- **codex_processes_parented_by_t3** counts direct children matching a process-name heuristic. A wrapper or intermediate process can produce a count of zero even during a session. This cannot verify your login, the effective configuration or network behavior.
 - **user_analytics** reports the stored boolean. Unset means the client default applies. Overrides, managed settings and alternate homes can differ. If alternate_home_in_shell is true, the report still describes the default home.
 - **checkpoint_directory** describes local state only. An absent directory cannot rule out older activity.
 
@@ -42,11 +54,11 @@ python3 -I -B codex_privacy_check.py --git-state .
 
 This separate mode reports whether HEAD is symbolic (usually a branch), whether it resolves to a commit, and the number of distinct remote names with a URL key in the local repository config. For remotes, it asks Git for key names only. It prints no names, URLs or commit hashes. Inherited settings, worktree-specific config, includes and URL rewrites are outside this count. A remote can have multiple URLs. A new repository can have a branch name before its first commit. Repeat `--git-state` for more roots. Use `--repo` separately for files. Exit 0 means the metadata queries completed, even if remotes exist. Exit 2 means at least one root could not be checked.
 
-**Why this matters.** A [public report](https://x.com/HarshithLucky3/status/2138670544530845943) described a second event. In a static check of the macOS 26.1218.102019 app, we found `codex_turn_git_state_event` and fields for the branch, HEAD commit ID and remote fetch URLs. The code inspected selects up to 32 remote names and removes URL usernames, passwords, query strings and fragments. Hostnames and paths can still identify an organization or project. A commit ID is different from the contents of a commit. Neither this code inspection nor local checkpoints establish that a given account transmitted the event.
+**Why this matters.** A [public report](https://x.com/HarshithLucky3/status/2138670544530845943) described a second event. In a static check of the macOS 26.1218.102019 app, we found `codex_turn_git_state_event` and fields for the branch, HEAD commit ID and remote fetch URLs. The code inspected selects up to 32 remote names and removes URL usernames, passwords, query strings and fragments. Hostnames and paths can still identify an organization or project. A commit ID is different from the contents of a commit. Neither this code inspection nor local checkpoints establish that a given account transmitted the event. The December 31 statement about Git diffs does not address this metadata event. Its status is unknown.
 
 ## Check a specific Git project
 
-Use a trusted, fully local worktree that you have permission to inspect. macOS may prompt you to install Command Line Tools if Git is missing. Symlinked project roots return incomplete coverage. Git must be available at `/usr/bin/git`. Do not use this on unknown repository downloads, network mounts or cloud placeholders. Git can consult local configuration, ignore rules and linked worktree metadata. This script is not a sandbox.
+Use a trusted, fully local worktree that you have permission to inspect. macOS may prompt you to install Command Line Tools if Git is missing. A symlink in the project root or its ancestors returns incomplete coverage. This includes macOS aliases such as `/tmp` and `/var`. For a trusted local project, use its physical path (shown by `pwd -P` inside the project). Git must be available at `/usr/bin/git`. Do not use this on unknown repository downloads, network mounts or cloud placeholders. Git can consult local configuration, ignore rules and linked worktree metadata. This script is not a sandbox.
 
 ```sh
 python3 -I -B codex_privacy_check.py --repo .
@@ -75,7 +87,7 @@ For a Git report, exit 0 means no findings or flagged gaps in scope, 1 means can
 
 ## Optional analytics opt-out
 
-[OpenAI documents the analytics switch](https://learn.chatgpt.com/docs/config-file/config-reference). For a reversible change, record the original value privately. Edit your active Codex user config, normally `~/.codex/config.toml`. If an analytics table exists, edit its enabled key in place. Otherwise add the following only if the key is not already defined in another TOML form.
+[OpenAI documents the analytics switch](https://learn.chatgpt.com/docs/config-file/config-reference). The [public Codex configuration source](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/config/src/config_toml.rs#L560-L563) describes it as applying across Codex clients on the machine. That describes intended behavior. The Desktop incident shows why it matters to check actual behavior separately. For a reversible change, record the original value privately. Edit your active Codex user config, normally `~/.codex/config.toml`. If an analytics table exists, edit its enabled key in place. Otherwise add the following only if the key is not already defined in another TOML form.
 
 ```toml
 [analytics]
@@ -84,11 +96,11 @@ enabled = false
 
 Start a fresh client after saving work. Rerun the Mac check to confirm the default user file. To undo, restore the earlier value or remove just what you added. Explicit telemetry exporters, normal model requests and account training preferences are separate.
 
-**Do not rely on this switch to prevent the reported Desktop behavior.** A [researcher's report](https://mooth.ai/blog/chatgpt-desktop-privacy-switch-bypass) and [independent Desktop reproduction](https://github.com/openai/codex/issues/71902) describe Git changes included in analytics events. The latter reports uploads with native analytics disabled. Keep sensitive projects out of Desktop until you can verify a fix. Keep sensitive exports outside worktrees. [Git ignore rules](https://git-scm.com/docs/gitignore) do not protect already tracked files.
+**Do not rely on the analytics setting alone to prevent diff uploads.** Training consent is a separate control. A [researcher's report](https://mooth.ai/blog/chatgpt-desktop-privacy-switch-bypass) and [independent Desktop reproduction](https://github.com/openai/codex/issues/71902) describe Git changes included in analytics events. The latter reports uploads with native analytics disabled. These reports predate the [announced mitigation](https://x.com/thsottiaux/status/2138705110570336332), which this tool cannot verify. Keep sensitive exports outside worktrees. [Git ignore rules](https://git-scm.com/docs/gitignore) do not protect already tracked files.
 
 ## T3 Code
 
-[T3 Code v0.1.18](https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/server/src/provider/codexLaunchArgs.ts) launches a separate Codex app-server. In a macOS check with Codex 0.180.0, a live T3 session continued to run tools, and a fresh standalone app-server authenticated and answered two test turns with analytics disabled. This checks functionality only. Neither this scanner nor that test captured T3 traffic. Avoid blocking shared ChatGPT hosts if you depend on sign-in and model access.
+[T3 Code v0.1.18](https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/server/src/provider/codexLaunchArgs.ts) launches a separate Codex app-server. In a macOS check with Codex 0.180.0, a live T3 session continued to run tools, and a fresh standalone app-server authenticated and answered two test turns with analytics disabled. This checks functionality only. Neither this scanner nor that test captured T3 traffic. The app statement does not establish what the CLI or T3 sends. Avoid blocking shared ChatGPT hosts if you depend on sign-in and model access.
 
 ### T3 usage reporting is a separate setting
 
@@ -98,7 +110,7 @@ In [T3 Code 0.1.18](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/t
 
 Read agent instructions, hooks and automation settings before trusting a repository. Check the actual publisher and pinned source of any skill. [JFrog documented lookalike skills](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) and [AIR documented malicious project settings](https://www.air.security/blog-posts/ai-hulud). Never paste a purported fix from an issue reply into a terminal or agent.
 
-If you run a Vite development server, keep it on loopback and check its installed version against the [Vite advisory](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7) before allowing network access. These supply-chain and server checks are separate from the Git text scan.
+Keep Vite development servers on loopback and patch them even when they only listen locally. The [Vite advisory](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7) lists fixes in 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7, plus Vite Plus 1.5.1. Select a supported patched version for your project. Check the lockfile and the installed packages, including Rolldown on Vite 8. Restart affected development servers after updating. This scanner does not audit dependencies.
 
 ## Tests and related work
 
